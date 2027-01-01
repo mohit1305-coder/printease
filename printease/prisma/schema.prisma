@@ -1,0 +1,557 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName {
+  CUSTOMER
+  STAFF
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  RECEIVED
+  PRINTING
+  QUALITY_CHECK
+  READY_FOR_PICKUP
+  DELIVERED
+  CANCELLED
+  REFUND_PENDING
+  REFUNDED
+  FAILED
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUND_PENDING
+  REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+enum PrintSide {
+  SINGLE
+  DOUBLE
+}
+
+enum ColorMode {
+  BW
+  COLOR
+}
+
+enum PaperSize {
+  A4
+  A3
+  PHOTO_4X6
+  PASSPORT
+  CUSTOM
+}
+
+enum PricingUnit {
+  PER_PAGE
+  PER_SET
+  PER_FILE
+  FLAT
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        RoleName @unique
+  description String?
+  permissions Json     @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  users       User[]
+
+  @@map("roles")
+}
+
+model User {
+  id           String     @id @default(cuid())
+  email        String?    @unique
+  mobile       String?    @unique
+  name         String
+  passwordHash String?
+  isActive     Boolean    @default(true)
+  roleId       String
+  role         Role       @relation(fields: [roleId], references: [id])
+  shopId       String?
+  shop         Shop?      @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  employee     Employee?
+  auditLogs    AuditLog[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([shopId])
+  @@index([roleId])
+  @@map("users")
+}
+
+model Shop {
+  id                    String               @id @default(cuid())
+  slug                  String               @unique
+  name                  String
+  tagline               String?
+  description           String?
+  address               String
+  city                  String
+  phone                 String
+  whatsappNumber        String
+  ownerWhatsappNumber   String
+  email                 String
+  gstNumber             String?
+  taxRatePercent        Decimal              @default(0) @db.Decimal(5, 2)
+  currency              String               @default("INR")
+  primaryColor          String               @default("#2563eb")
+  accentColor           String               @default("#7c3aed")
+  operatingHours        String               @default("Mon-Sat: 9:00 AM - 9:00 PM")
+  whatsappWelcomeText   String?
+  whatsappOrderTemplate String?
+  isActive              Boolean              @default(true)
+  categories            ServiceCategory[]
+  services              Service[]
+  pricingRules          PricingRule[]
+  customers             Customer[]
+  orders                Order[]
+  employees             Employee[]
+  users                 User[]
+  whatsappMessages      WhatsAppMessage[]
+  orderSessions         OrderSession[]
+  tokenSequences        TokenSequence[]
+  auditLogs             AuditLog[]
+  notifications         Notification[]
+  uploadedFiles         UploadedFile[]
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  @@map("shops")
+}
+
+model Customer {
+  id            String         @id @default(cuid())
+  shopId        String
+  shop          Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name          String
+  mobile        String
+  email         String?
+  isVerified    Boolean        @default(false)
+  lastOrderAt   DateTime?
+  orders        Order[]
+  notifications Notification[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@unique([shopId, mobile])
+  @@index([shopId])
+  @@index([mobile])
+  @@map("customers")
+}
+
+model ServiceCategory {
+  id          String    @id @default(cuid())
+  shopId      String
+  shop        Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  slug        String
+  name        String
+  description String?
+  icon        String?
+  sortOrder   Int       @default(0)
+  isActive    Boolean   @default(true)
+  services    Service[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([shopId, slug])
+  @@index([shopId])
+  @@map("service_categories")
+}
+
+model Service {
+  id              String          @id @default(cuid())
+  shopId          String
+  shop            Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  categoryId      String
+  category        ServiceCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  code            String
+  name            String
+  description     String?
+  pricingUnit     PricingUnit     @default(PER_PAGE)
+  basePrice       Decimal         @db.Decimal(10, 2)
+  supportsColor   Boolean         @default(true)
+  supportsPaper   Boolean         @default(true)
+  supportsDouble  Boolean         @default(true)
+  isAddon         Boolean         @default(false)
+  isActive        Boolean         @default(true)
+  sortOrder       Int             @default(0)
+  pricingRules    PricingRule[]
+  orderItems      OrderItem[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@unique([shopId, code])
+  @@index([shopId, categoryId])
+  @@map("services")
+}
+
+model PricingRule {
+  id              String     @id @default(cuid())
+  shopId          String
+  shop            Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  serviceId       String
+  service         Service    @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  name            String
+  colorMode       ColorMode?
+  paperSize       PaperSize?
+  printSide       PrintSide?
+  minPages        Int        @default(1)
+  maxPages        Int?
+  unitPrice       Decimal    @db.Decimal(10, 2)
+  doubleSideRate  Decimal    @default(1.80) @db.Decimal(5, 2)
+  isActive        Boolean    @default(true)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([shopId, serviceId])
+  @@map("pricing_rules")
+}
+
+model Order {
+  id              String               @id @default(cuid())
+  orderNumber     String               @unique
+  shopId          String
+  shop            Shop                 @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerId      String
+  customer        Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  assignedStaffId String?
+  assignedStaff   Employee?            @relation("AssignedOrders", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  status          OrderStatus          @default(PENDING_PAYMENT)
+  customerName    String
+  customerMobile  String
+  notes           String?
+  totalPages      Int                  @default(0)
+  totalCopies     Int                  @default(1)
+  subtotalAmount  Decimal              @db.Decimal(10, 2)
+  taxAmount       Decimal              @default(0) @db.Decimal(10, 2)
+  discountAmount  Decimal              @default(0) @db.Decimal(10, 2)
+  totalAmount     Decimal              @db.Decimal(10, 2)
+  currency        String               @default("INR")
+  sessionToken    String?
+  items           OrderItem[]
+  files           UploadedFile[]
+  payments        Payment[]
+  token           OrderToken?
+  statusHistory   OrderStatusHistory[]
+  pickupRecord    PickupRecord?
+  refunds         Refund[]
+  notifications   Notification[]
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@index([shopId, status])
+  @@index([customerId])
+  @@index([customerMobile])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id            String     @id @default(cuid())
+  orderId       String
+  order         Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  serviceId     String
+  service       Service    @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  serviceName   String
+  fileId        String?
+  fileName      String?
+  colorMode     ColorMode  @default(BW)
+  paperSize     PaperSize  @default(A4)
+  printSide     PrintSide  @default(SINGLE)
+  pages         Int        @default(1)
+  copies        Int        @default(1)
+  addonIds      Json       @default("[]")
+  unitPrice     Decimal    @db.Decimal(10, 2)
+  addonAmount   Decimal    @default(0) @db.Decimal(10, 2)
+  lineTotal     Decimal    @db.Decimal(10, 2)
+  notes         String?
+  createdAt     DateTime   @default(now())
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model UploadedFile {
+  id            String    @id @default(cuid())
+  shopId        String
+  shop          Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  orderId       String?
+  order         Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  sessionToken  String?
+  originalName  String
+  displayName   String
+  storageKey    String    @unique
+  storageDriver String    @default("local")
+  mimeType      String
+  sizeBytes     Int
+  detectedPages Int       @default(1)
+  manualPages   Int?
+  scanStatus    String    @default("CLEAN")
+  checksum      String?
+  expiresAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([shopId])
+  @@index([orderId])
+  @@index([sessionToken])
+  @@index([expiresAt])
+  @@map("uploaded_files")
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  orderId           String
+  order             Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider          String        @default("RAZORPAY")
+  razorpayOrderId   String        @unique
+  razorpayPaymentId String?       @unique
+  razorpaySignature String?
+  idempotencyKey    String        @unique
+  amount            Decimal       @db.Decimal(10, 2)
+  currency          String        @default("INR")
+  method            String?
+  status            PaymentStatus @default(CREATED)
+  failureReason     String?
+  rawPayload        Json?
+  verifiedAt        DateTime?
+  refunds           Refund[]
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([orderId])
+  @@index([status])
+  @@map("payments")
+}
+
+model PaymentWebhook {
+  id          String    @id @default(cuid())
+  provider    String    @default("RAZORPAY")
+  eventId     String    @unique
+  eventType   String
+  signature   String?
+  payload     Json
+  processed   Boolean   @default(false)
+  processedAt DateTime?
+  error       String?
+  createdAt   DateTime  @default(now())
+
+  @@index([eventType])
+  @@map("payment_webhooks")
+}
+
+model OrderToken {
+  id             String    @id @default(cuid())
+  orderId        String    @unique
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  tokenCode      String    @unique
+  qrReference    String    @unique
+  isRedeemed     Boolean   @default(false)
+  redeemedAt     DateTime?
+  issuedAt       DateTime  @default(now())
+
+  @@index([tokenCode])
+  @@map("order_tokens")
+}
+
+model TokenSequence {
+  id        String   @id @default(cuid())
+  shopId    String
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  year      Int
+  lastValue Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([shopId, year])
+  @@map("token_sequences")
+}
+
+model OrderStatusHistory {
+  id          String       @id @default(cuid())
+  orderId     String
+  order       Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  fromStatus  OrderStatus?
+  toStatus    OrderStatus
+  note        String?
+  changedById String?
+  createdAt   DateTime     @default(now())
+
+  @@index([orderId, createdAt])
+  @@map("order_status_history")
+}
+
+model WhatsAppMessage {
+  id            String           @id @default(cuid())
+  shopId        String
+  shop          Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  waMessageId   String?          @unique
+  direction     MessageDirection
+  fromNumber    String
+  toNumber      String
+  templateName  String?
+  body          String
+  status        String           @default("SENT")
+  provider      String           @default("MOCK")
+  metadata      Json?
+  createdAt     DateTime         @default(now())
+
+  @@index([shopId, createdAt])
+  @@index([fromNumber])
+  @@index([toNumber])
+  @@map("whatsapp_messages")
+}
+
+model OrderSession {
+  id           String    @id @default(cuid())
+  shopId       String
+  shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  sessionToken String    @unique
+  mobile       String
+  customerName String?
+  source       String    @default("WHATSAPP")
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([shopId, mobile])
+  @@index([expiresAt])
+  @@map("order_sessions")
+}
+
+model OtpVerification {
+  id         String    @id @default(cuid())
+  shopId     String
+  mobile     String
+  otpHash    String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  verifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([shopId, mobile])
+  @@index([expiresAt])
+  @@map("otp_verifications")
+}
+
+model Employee {
+  id             String         @id @default(cuid())
+  shopId         String
+  shop           Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  userId         String         @unique
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employeeCode   String
+  designation    String         @default("Print Operator")
+  phone          String?
+  isActive       Boolean        @default(true)
+  assignedOrders Order[]        @relation("AssignedOrders")
+  pickupRecords  PickupRecord[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([shopId, employeeCode])
+  @@index([shopId])
+  @@map("employees")
+}
+
+model PickupRecord {
+  id           String    @id @default(cuid())
+  orderId      String    @unique
+  order        Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  employeeId   String
+  employee     Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  tokenCode    String
+  verifiedVia  String    @default("TOKEN_ENTRY")
+  notes        String?
+  deliveredAt  DateTime  @default(now())
+
+  @@index([tokenCode])
+  @@index([employeeId])
+  @@map("pickup_records")
+}
+
+model Refund {
+  id               String       @id @default(cuid())
+  orderId          String
+  order            Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  paymentId        String
+  payment          Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  razorpayRefundId String?      @unique
+  amount           Decimal      @db.Decimal(10, 2)
+  reason           String
+  status           RefundStatus @default(PENDING)
+  processedById    String?
+  processedAt      DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@index([orderId])
+  @@index([paymentId])
+  @@map("refunds")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  shopId     String?
+  shop       Shop?    @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String?
+  ipAddress  String?
+  userAgent  String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([shopId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id         String    @id @default(cuid())
+  shopId     String
+  shop       Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  orderId    String?
+  order      Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  channel    String    @default("WHATSAPP")
+  recipient  String
+  title      String
+  message    String
+  status     String    @default("SENT")
+  sentAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([shopId, createdAt])
+  @@index([orderId])
+  @@map("notifications")
+}
